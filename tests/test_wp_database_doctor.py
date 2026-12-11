@@ -52,7 +52,10 @@ def audit_text(text, as_of=AS_OF, **kwargs):
     audit_findings = wdd.audit(
         tables, wdd.parse_date(as_of), **kwargs)
     findings.extend(audit_findings)
-    summary = wdd.summarize(tables, findings)
+    summary_kwargs = {
+        key: kwargs[key] for key in ("site_prefix", "prefix")
+        if key in kwargs}
+    summary = wdd.summarize(tables, findings, **summary_kwargs)
     return tables, findings, summary
 
 
@@ -410,6 +413,75 @@ class TestDuplicatePrefix(unittest.TestCase):
             core_csv() + table_row("wp_my_posts_archive"))
         self.assertEqual(
             findings_by_rule(findings, "duplicate-prefix"), [])
+
+
+class TestPrefixFlag(unittest.TestCase):
+    """The --prefix flag pinning the site table prefix."""
+
+    def test_sample_with_prefix_wp_matches_default(self):
+        code, out, err = run_sample_file()
+        self.assertEqual(code, 0)
+        code_prefix, out_prefix, err = run_sample_file(
+            "--prefix", "wp_")
+        self.assertEqual(code_prefix, 0)
+        self.assertEqual(out_prefix, out)
+
+    def test_mysite_core_with_prefix_wp_reports_12_missing_core(self):
+        text = HEADER
+        for name in CORE_NAMES:
+            custom = "mysite_" + name[3:]
+            text += table_row(custom, owner="WordPress core")
+        tables, findings, summary = audit_text(
+            text, prefix="wp_")
+        flagged = findings_by_rule(findings, "missing-core")
+        self.assertEqual(len(flagged), 12)
+        self.assertEqual(summary["missing_core"], 12)
+        self.assertEqual(summary["core_tables_present"], 0)
+        tables, findings, summary = audit_text(text)
+        self.assertEqual(
+            findings_by_rule(findings, "missing-core"), [])
+        self.assertEqual(summary["core_tables_present"], 12)
+
+    def test_mysite_core_with_prefix_wp_cli_reports_12(self):
+        text = HEADER
+        for name in CORE_NAMES:
+            custom = "mysite_" + name[3:]
+            text += table_row(custom, owner="WordPress core")
+        code, out, err = run_cli(
+            ["-", "--as-of", AS_OF, "--prefix", "wp_"],
+            stdin_text=text)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("[missing-core]"), 12)
+        self.assertIn("missing core tables: 12", out)
+        self.assertIn("core tables: 0 of 12", out)
+        code, out, err = run_cli(
+            ["-", "--as-of", AS_OF], stdin_text=text)
+        self.assertEqual(code, 0)
+        self.assertIn("missing core tables: 0", out)
+
+    def test_prefix_controls_orphan_and_duplicate_checks(self):
+        text = HEADER
+        for name in CORE_NAMES:
+            custom = "mysite_" + name[3:]
+            text += table_row(custom, owner="WordPress core")
+        text += table_row("mysite_woocommerce_sessions")
+        tables, findings, summary = audit_text(
+            text, active_plugins=["woocommerce"],
+            prefix="mysite_")
+        self.assertEqual(findings_by_rule(findings, "orphaned"), [])
+        tables, findings, summary = audit_text(
+            text, active_plugins=["woocommerce"],
+            prefix="wp_")
+        self.assertEqual(
+            len(findings_by_rule(findings, "orphaned")), 1)
+        tables, findings, summary = audit_text(
+            core_csv() + table_row("wp_2_posts"), prefix="wp_")
+        self.assertEqual(
+            findings_by_rule(findings, "duplicate-prefix"), [])
+        tables, findings, summary = audit_text(
+            core_csv() + table_row("wp_2_posts"), prefix="mysite_")
+        self.assertEqual(
+            len(findings_by_rule(findings, "duplicate-prefix")), 1)
 
 
 class TestCollation(unittest.TestCase):
