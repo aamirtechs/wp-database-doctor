@@ -158,6 +158,34 @@ class TestOverhead(unittest.TestCase):
             len(findings_by_rule(findings, "overhead")), 1)
 
 
+class TestIndexHeavy(unittest.TestCase):
+    """The index-heavy check and its boundary."""
+
+    def test_index_larger_than_data_warns_naming_both_sizes(self):
+        tables, findings, summary = audit_text(
+            core_csv() + table_row(
+                "wp_big", rows=10, data="1.00", index="2.00"))
+        flagged = findings_by_rule(findings, "index-heavy")
+        self.assertEqual(len(flagged), 1)
+        self.assertEqual(flagged[0].subject, "wp_big")
+        self.assertEqual(flagged[0].severity, "warning")
+        self.assertIn("1.00", flagged[0].message)
+        self.assertIn("2.00", flagged[0].message)
+        self.assertEqual(summary["index_heavy"], 1)
+
+    def test_equal_data_and_index_sizes_pass(self):
+        tables, findings, summary = audit_text(
+            core_csv() + table_row(
+                "wp_big", rows=10, data="2.00", index="2.00"))
+        self.assertEqual(findings_by_rule(findings, "index-heavy"), [])
+        self.assertEqual(summary["index_heavy"], 0)
+
+    def test_missing_index_size_skips_check(self):
+        text = "table,rows,data_mb\nwp_big,100,1.00\n"
+        tables, findings, summary = audit_text(text)
+        self.assertEqual(findings_by_rule(findings, "index-heavy"), [])
+
+
 class TestMyISAM(unittest.TestCase):
     """The MyISAM check."""
 
@@ -744,7 +772,8 @@ class TestSampleFiles(unittest.TestCase):
             "Oversized tables: 4, overhead: 2, MyISAM tables: 1, "
             "orphaned tables: 5, empty but large: 1, stale "
             "tables: 6, missing core tables: 1, duplicate "
-            "prefixes: 1, collation mismatches: 1, bad data: 6",
+            "prefixes: 1, collation mismatches: 1, index-heavy "
+            "tables: 0, bad data: 6",
             out)
 
     def test_sample_check_exits_1(self):

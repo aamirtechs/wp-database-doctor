@@ -6,7 +6,8 @@ A zero-dependency Python CLI that audits a
 WordPress database tables CSV export for the
 table problems that WordPress database cleanup
 guides flag: tables over a size cap, tables with
-overhead above a cap, MyISAM tables, orphaned
+overhead above a cap, tables whose index is
+larger than their data, MyISAM tables, orphaned
 tables whose name prefix matches no active
 plugin, tables with zero rows but size above a
 cap, tables not optimized in a long time, missing
@@ -148,6 +149,7 @@ suffix does not count: `wp_yoast_seo_links` is not
 | ---- | -------- | ------------- |
 | oversized | error | Table totalling more than `--max-table-mb` (default 100) MB, data plus index |
 | overhead | warning | Table with overhead above `--max-overhead-mb` (default 10) MB |
+| index-heavy | warning | Table whose index size is larger than its data size |
 | myisam | error | Table using the MyISAM engine |
 | orphaned | error | Non-core table whose name prefix and plugin owner match no active plugin |
 | empty-large | error | Table with zero rows but a total size above 1 MB |
@@ -201,7 +203,7 @@ WARNING [collation-mismatch] wp_yoast_seo_links: table wp_yoast_seo_links uses c
 
 Tables: 24, findings: 28, errors: 19, warnings: 9
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, bad data: 6
+Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, index-heavy tables: 0, bad data: 6
 
 Largest tables:
 table                            rows  data MB index MB total MB  over MB engine  collation          findings status
@@ -276,7 +278,7 @@ python3 wp_database_doctor.py examples/clean.csv --as-of 2026-12-06
 
 Tables: 12, findings: 0, errors: 0, warnings: 0
 Rows: 170290, total size: 172.40 MB (data 147.00 MB, index 25.40 MB, overhead 0.00 MB), core tables: 12 of 12, InnoDB: 12, MyISAM: 0
-Oversized tables: 0, overhead: 0, MyISAM tables: 0, orphaned tables: 0, empty but large: 0, stale tables: 0, missing core tables: 0, duplicate prefixes: 0, collation mismatches: 0, bad data: 0
+Oversized tables: 0, overhead: 0, MyISAM tables: 0, orphaned tables: 0, empty but large: 0, stale tables: 0, missing core tables: 0, duplicate prefixes: 0, collation mismatches: 0, index-heavy tables: 0, bad data: 0
 
 Largest tables:
 table                            rows  data MB index MB total MB  over MB engine  collation          findings status
@@ -317,7 +319,7 @@ WARNING [collation-mismatch] wp_options: table wp_options uses collation utf8mb4
 
 Tables: 12, findings: 3, errors: 0, warnings: 3
 Rows: 170290, total size: 172.40 MB (data 147.00 MB, index 25.40 MB, overhead 10.50 MB), core tables: 12 of 12, InnoDB: 12, MyISAM: 0
-Oversized tables: 0, overhead: 1, MyISAM tables: 0, orphaned tables: 0, empty but large: 0, stale tables: 1, missing core tables: 0, duplicate prefixes: 0, collation mismatches: 1, bad data: 0
+Oversized tables: 0, overhead: 1, MyISAM tables: 0, orphaned tables: 0, empty but large: 0, stale tables: 1, missing core tables: 0, duplicate prefixes: 0, collation mismatches: 1, index-heavy tables: 0, bad data: 0
 
 Largest tables:
 table                            rows  data MB index MB total MB  over MB engine  collation          findings status
@@ -354,7 +356,7 @@ python3 wp_database_doctor.py examples/sample.csv --as-of 2026-12-06 \
 ```
 Tables: 24, findings: 31, errors: 22, warnings: 9
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 7, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, bad data: 6
+Oversized tables: 7, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, index-heavy tables: 0, bad data: 6
 ```
 
 Lowering the overhead cap to 5 MB flags
@@ -369,7 +371,7 @@ python3 wp_database_doctor.py examples/sample.csv --as-of 2026-12-06 \
 ```
 Tables: 24, findings: 29, errors: 19, warnings: 10
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 4, overhead: 3, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, bad data: 6
+Oversized tables: 4, overhead: 3, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, index-heavy tables: 0, bad data: 6
 ```
 
 Shortening the stale window to 30 days flags
@@ -384,7 +386,7 @@ python3 wp_database_doctor.py examples/sample.csv --as-of 2026-12-06 \
 ```
 Tables: 24, findings: 29, errors: 19, warnings: 10
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 7, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, bad data: 6
+Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 7, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, index-heavy tables: 0, bad data: 6
 ```
 
 Changing the site collation to utf8mb4_unicode_520_ci
@@ -399,7 +401,7 @@ python3 wp_database_doctor.py examples/sample.csv --as-of 2026-12-06 \
 ```
 Tables: 24, findings: 50, errors: 19, warnings: 31
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 23, bad data: 6
+Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 5, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 23, index-heavy tables: 0, bad data: 6
 ```
 
 Running without `--active-plugins` skips the orphan
@@ -413,7 +415,7 @@ python3 wp_database_doctor.py examples/sample.csv --as-of 2026-12-06
 ```
 Tables: 24, findings: 23, errors: 14, warnings: 9
 Rows: 649180, total size: 948.15 MB (data 776.05 MB, index 172.10 MB, overhead 38.31 MB), core tables: 11 of 12, InnoDB: 23, MyISAM: 1
-Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 0, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, bad data: 6
+Oversized tables: 4, overhead: 2, MyISAM tables: 1, orphaned tables: 0, empty but large: 1, stale tables: 6, missing core tables: 1, duplicate prefixes: 1, collation mismatches: 1, index-heavy tables: 0, bad data: 6
 ```
 
 ## Flags
@@ -454,6 +456,12 @@ file could not be read.
 * The overhead check compares the overhead column
   against --max-overhead-mb (default 10), so exactly
   10 MB passes and 10.01 warns.
+* An index-heavy table is a warning when its index
+  size is larger than its data size, so a table that
+  costs more to index than to store is easy to spot
+  and check for redundant indexes. Equal data and
+  index sizes pass, and a table with no index size
+  recorded is skipped.
 * A MyISAM table is an error: MyISAM has no crash
   recovery and locks the whole table on writes. Any
   other non-blank engine value is accepted without a
@@ -540,7 +548,7 @@ file could not be read.
   without a timezone, plus common day/month/year
   forms. A naive date is read as UTC.
 * Findings attach to one table: oversized, overhead,
-  myisam, orphaned, empty-large, stale,
+  index-heavy, myisam, orphaned, empty-large, stale,
   duplicate-prefix, and collation-mismatch attach to
   the table name; missing-core findings attach to the
   database and appear in no table row; bad-data
@@ -550,11 +558,14 @@ file could not be read.
 
 ## Tests
 
-101 tests, covering every check, the boundary cases
+104 tests, covering every check, the boundary cases
 (a table totalling exactly 100 MB passes and 100.01
 fails, overhead of exactly 10 MB passes and 10.01
-warns, a table last optimized exactly 180 days before
-the audit date passes and 181 warns, a table whose
+warns, a table whose index size equals its data
+size passes the index-heavy check and one whose
+index is larger warns, a table last optimized
+exactly 180 days before the audit date passes
+and 181 warns, a table whose
 prefix matches an active plugin passes the orphan
 check, a missing wp_posts fails as a missing core
 table, without --active-plugins the orphan check is
