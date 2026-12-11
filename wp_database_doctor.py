@@ -6,7 +6,8 @@ MB, overhead MB, engine InnoDB or MyISAM, collation,
 last checked or optimized date, plugin owner) and
 audits it for the table problems that WordPress
 database cleanup guides flag: tables over a size
-cap, tables with overhead above a cap, MyISAM
+cap, tables with overhead above a cap, tables
+whose index is larger than their data, MyISAM
 tables, orphaned tables whose name prefix matches
 no active plugin, tables with zero rows but size
 above a cap, tables not optimized in a long time,
@@ -48,7 +49,8 @@ oversized tables, MyISAM tables, orphaned tables,
 tables with zero rows but size above the cap,
 missing core tables, duplicate table prefixes,
 and bad data; warnings are overhead above the
-cap, stale tables, and collation mismatches.
+cap, index-heavy tables, stale tables, and
+collation mismatches.
 --check exits 1 when any error is found, and
 --strict also fails on warnings.
 
@@ -72,6 +74,13 @@ README and CHANGELOG:
   column against --max-overhead-mb (default
   10), so exactly 10 MB passes and 10.01
   warns.
+* An index-heavy table is a warning when its
+  index size is larger than its data size, so
+  a table that costs more to index than to
+  store is easy to spot and check for redundant
+  indexes. Equal data and index sizes pass,
+  and a table with no index size recorded is
+  skipped.
 * A MyISAM table is an error: MyISAM has no
   crash recovery and locks the whole table on
   writes. Any other non-blank engine value is
@@ -172,8 +181,8 @@ README and CHANGELOG:
   day/month/year forms. A naive date is read
   as UTC.
 * Findings attach to one table: oversized,
-  overhead, myisam, orphaned, empty-large,
-  stale, duplicate-prefix, and
+  overhead, index-heavy, myisam, orphaned,
+  empty-large, stale, duplicate-prefix, and
   collation-mismatch attach to the table name;
   missing-core findings attach to the
   database and appear in no table row;
@@ -750,6 +759,30 @@ def check_overhead(tables, max_overhead_mb):
     return findings
 
 
+def check_index_heavy(tables):
+    """Flag tables whose index is larger than their data.
+
+    A table with equal data and index sizes passes,
+    since the index is not larger than the data. A
+    table with no index size (or no data size)
+    recorded is skipped.
+    """
+    findings = []
+    for table in tables:
+        if table["data_mb"] is None or table["index_mb"] is None:
+            continue
+        if table["index_mb"] > table["data_mb"]:
+            findings.append(Finding(
+                table["name"], "index-heavy", "warning",
+                "table %s has an index size of %s MB "
+                "larger than its data size of %s MB, so "
+                "check for redundant indexes"
+                % (table["name"], format_size(table["index_mb"]),
+                   format_size(table["data_mb"])),
+                line=table["line"]))
+    return findings
+
+
 def check_myisam(tables):
     """Flag MyISAM tables."""
     findings = []
@@ -938,6 +971,7 @@ def audit(tables, as_of,
     findings = []
     findings.extend(check_oversized(tables, max_table_mb))
     findings.extend(check_overhead(tables, max_overhead_mb))
+    findings.extend(check_index_heavy(tables))
     findings.extend(check_myisam(tables))
     findings.extend(check_orphaned(tables, active_plugins,
                                    site_prefix))
@@ -1070,6 +1104,9 @@ def summarize(tables, findings):
             "collation_mismatch": sum(
                 1 for item in findings
                 if item.rule == "collation-mismatch"),
+            "index_heavy": sum(
+                1 for item in findings
+                if item.rule == "index-heavy"),
             "bad_data": sum(
                 1 for item in findings
                 if item.rule in bad_data_rules),
@@ -1113,7 +1150,8 @@ def render_text(tables, findings, summary):
                  "%(stale)d, missing core tables: "
                  "%(missing_core)d, duplicate prefixes: "
                  "%(duplicate_prefix)d, collation mismatches: "
-                 "%(collation_mismatch)d, bad data: %(bad_data)d"
+                 "%(collation_mismatch)d, index-heavy tables: "
+                 "%(index_heavy)d, bad data: %(bad_data)d"
                  % summary)
     lines.append("")
     lines.append("Largest tables:")
@@ -1152,7 +1190,8 @@ def build_parser():
         description="Audit a WordPress database tables CSV "
                     "export for tables over a size cap, "
                     "tables with overhead above a cap, "
-                    "MyISAM tables, orphaned tables matching "
+                    "tables whose index is larger than their "
+                    "data, MyISAM tables, orphaned tables matching "
                     "no active plugin, tables with zero rows "
                     "but size above a cap, tables not "
                     "optimized in a long time, missing core "

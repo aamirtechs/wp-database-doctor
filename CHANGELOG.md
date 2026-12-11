@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+* Added the `index-heavy` warning: a table whose
+  index size is larger than its data size is
+  flagged, naming both sizes, so a table that
+  costs more to index than to store is easy to
+  spot and check for redundant indexes. Equal
+  data and index sizes pass, and a table with
+  no index size recorded is skipped.
+
 ## 1.0.0 - 2026-12-09
 
 Initial release.
