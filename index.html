@@ -1,0 +1,1221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WP Database Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+textarea.small{min-height:110px}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>WP Database Doctor</h1><p>Audit a WordPress database tables CSV export for oversized, orphaned, MyISAM, and stale tables.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the WordPress database tables export CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a WordPress database tables export CSV here, or load the sample."></textarea>
+<label for="plugins-file">Active plugins file <span class="hint">(--active-plugins, optional)</span></label>
+<input type="file" id="plugins-file" accept=".txt,text/plain">
+<label for="plugins-input">Or paste the active plugins list <span class="hint">(one plugin per line; leave empty to skip the orphaned tables check)</span></label>
+<textarea id="plugins-input" class="small" spellcheck="false" placeholder="woocommerce"></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-max-table">Max table MB <span class="hint">(--max-table-mb)</span></label><input type="number" id="opt-max-table" step="any" value="100"></div>
+<div><label for="opt-max-overhead">Max overhead MB <span class="hint">(--max-overhead-mb)</span></label><input type="number" id="opt-max-overhead" step="any" value="10"></div>
+<div><label for="opt-stale">Stale days <span class="hint">(--stale-days)</span></label><input type="number" id="opt-stale" step="1" value="180"></div>
+<div><label for="opt-collation">Site collation <span class="hint">(--site-collation)</span></label><input type="text" id="opt-collation" value="utf8mb4_unicode_ci"></div>
+<div><label for="opt-asof">As of date <span class="hint">(--as-of, blank means now)</span></label><input type="text" id="opt-asof" value="2026-12-06" placeholder="2026-12-06"></div>
+<div><label for="opt-format">Output <span class="hint">(--json)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option></select></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/wp-database-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// here, and timestamps are {micro, y, mo, d, h, mi}: BigInt microseconds
+// since the epoch (the UTC instant) plus the wall-clock fields as written,
+// which is what strftime in the CLI reports.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function cpLen(s) { return Array.from(String(s)).length; }
+function padRightCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s += " "; n++; }
+  return s;
+}
+function padLeftCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s = " " + s; n++; }
+  return s;
+}
+function truncCp(s, n) { return Array.from(String(s)).slice(0, n).join(""); }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  if (aa.length === bb.length) return 0;
+  return aa.length < bb.length ? -1 : 1;
+}
+var NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Zs}]/u;
+function pyIsPrintable(ch, cp) {
+  if (cp === 0x20) return true;
+  return !NON_PRINTABLE_RE.test(ch);
+}
+function hexPad(cp, w) {
+  var h = cp.toString(16);
+  while (h.length < w) h = "0" + h;
+  return h;
+}
+function pyRepr(s) {
+  // Mirrors CPython repr() of a str.
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (pyIsPrintable(ch, cp)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+// CSV parsing with CPython csv module semantics (lenient quoting, CR, LF or
+// CRLF row endings, quotes only special at the start of a field). A line
+// with no characters at all yields a zero-field row, like the csv module.
+function parseCsvRows(text) {
+  text = String(text).replace(/^\uFEFF/, "");
+  var rows = [], row = [], field = "";
+  var state = 0; // 0 = start of field, 1 = in field, 2 = in quoted field, 3 = quote seen in quoted field
+  var skipLF = false, touched = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { endField(); rows.push(row); }
+    row = []; touched = false;
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; touched = true; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    field += ch; state = 1; touched = true;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function validDate(y, mo, d) {
+  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1) return false;
+  var dim = MONTH_DAYS[mo - 1] + (mo === 2 && isLeap(y) ? 1 : 0);
+  return d <= dim;
+}
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = (m + 9) % 12;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var mo = mp < 10 ? mp + 3 : mp - 9;
+  return { y: mo <= 2 ? y + 1 : y, mo: mo, d: d };
+}
+function isoWeek1Monday(y) {
+  var jan4 = daysFromCivil(y, 1, 4);
+  var dow = (((jan4 + 3) % 7) + 7) % 7; // Monday = 0; epoch day 0 was a Thursday
+  return jan4 - dow;
+}
+function isoWeeksInYear(y) {
+  var jan1 = daysFromCivil(y, 1, 1);
+  var dow = (((jan1 + 3) % 7) + 7) % 7;
+  return (dow === 3 || (dow === 2 && isLeap(y))) ? 53 : 52;
+}
+function makeTs(y, mo, d, h, mi, s, micro, offsetSec) {
+  var epochSec = daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s - (offsetSec || 0);
+  return { micro: BigInt(epochSec) * 1000000n + BigInt(micro), y: y, mo: mo, d: d, h: h, mi: mi };
+}
+function floorDivBig(a, b) {
+  var q = a / b;
+  if (a % b !== 0n && a < 0n) q -= 1n;
+  return q;
+}
+function daysBetween(asOf, ts) {
+  // (as_of - ts).days: timedelta days, floored.
+  return Number(floorDivBig(asOf.micro - ts.micro, 86400000000n));
+}
+function nowTs() {
+  var micro = BigInt(Date.now()) * 1000n;
+  var totalSec = floorDivBig(micro, 1000000n);
+  var days = floorDivBig(totalSec, 86400n);
+  var rem = totalSec - days * 86400n;
+  var c = civilFromDays(Number(days));
+  return { micro: micro, y: c.y, mo: c.mo, d: c.d, h: Number(rem / 3600n), mi: Number((rem % 3600n) / 60n) };
+}
+function p2(n) { return (n < 10 ? "0" : "") + n; }
+function fmtDate(ts) { return ts.y + "-" + p2(ts.mo) + "-" + p2(ts.d); }
+function fmtDateTime(ts) { return fmtDate(ts) + " " + p2(ts.h) + ":" + p2(ts.mi); }
+function parseIsoOffset(off) {
+  if (off === "") return 0;
+  var om = /^([+-])(\d{2})(?::?(\d{2}))?(?::?(\d{2}))?$/.exec(off);
+  if (!om) return null;
+  var oh = +om[2], omi = om[3] === undefined ? 0 : +om[3], osec = om[4] === undefined ? 0 : +om[4];
+  if (oh > 23 || omi > 59 || osec > 59) return null;
+  return (om[1] === "-" ? -1 : 1) * (oh * 3600 + omi * 60 + osec);
+}
+function parseIsoTime(t) {
+  var m = /^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?(?:[.,](\d+))?(.*)$/.exec(t);
+  if (!m) return null;
+  var h = +m[1];
+  var mi = m[2] === undefined ? null : +m[2];
+  var sec = m[3] === undefined ? null : +m[3];
+  var micro = m[4] === undefined ? 0 : parseInt((m[4] + "000000").slice(0, 6), 10);
+  var rest = m[5];
+  if (mi === null && sec === null && m[4] === undefined && rest !== "" &&
+      !/^[+-]/.test(rest) && rest !== "Z" && rest !== "z") {
+    // Basic-format time: HH, HHMM or HHMMSS, then fraction or offset.
+    var bm = /^(\d{2})(\d{2})?(\d{2})?(?:[.,](\d+))?(.*)$/.exec(t);
+    if (!bm) return null;
+    h = +bm[1];
+    mi = bm[2] === undefined ? 0 : +bm[2];
+    sec = bm[3] === undefined ? 0 : +bm[3];
+    micro = bm[4] === undefined ? 0 : parseInt((bm[4] + "000000").slice(0, 6), 10);
+    rest = bm[5];
+  }
+  if (mi === null) mi = 0;
+  if (sec === null) sec = 0;
+  var offsetSec = parseIsoOffset(rest);
+  if (offsetSec === null) return null;
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  return { h: h, mi: mi, s: sec, micro: micro, offsetSec: offsetSec };
+}
+function isoParse(s) {
+  // Mirrors datetime.fromisoformat on Python 3.11 and newer.
+  var m, y, mo, d, rest;
+  if ((m = /^(\d{4})-W(\d{2})-(\d)/.exec(s))) {
+    var wy = +m[1], wk = +m[2], wd = +m[3];
+    if (wk < 1 || wk > isoWeeksInYear(wy) || wd < 1 || wd > 7) return null;
+    var c = civilFromDays(isoWeek1Monday(wy) + (wk - 1) * 7 + (wd - 1));
+    y = c.y; mo = c.mo; d = c.d;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})(\d{2})(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else return null;
+  if (rest === "") return makeTs(y, mo, d, 0, 0, 0, 0, 0);
+  var tm = parseIsoTime(rest.slice(1));
+  if (!tm) return null;
+  return makeTs(y, mo, d, tm.h, tm.mi, tm.s, tm.micro, tm.offsetSec);
+}
+var STRPTIME = [
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hm" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})$/, kind: "ymd", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "dmy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "mdy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "dmy", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "mdy", time: "" }
+];
+function tryStrptime(t, spec) {
+  var m = spec.re.exec(t);
+  if (!m) return null;
+  var y, mo, d, h = 0, mi = 0, s = 0;
+  if (spec.kind === "ymd") { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if (spec.kind === "dmy") { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else { mo = +m[1]; d = +m[2]; y = +m[3]; }
+  if (spec.time === "hms") { h = +m[4]; mi = +m[5]; s = +m[6]; }
+  else if (spec.time === "hm") { h = +m[4]; mi = +m[5]; }
+  if (!validDate(y, mo, d)) return null;
+  if (h > 23 || mi > 59 || s > 59) return null;
+  return makeTs(y, mo, d, h, mi, s, 0, 0);
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var cand = t;
+  if (/[Zz]$/.test(cand)) cand = cand.slice(0, -1) + "+00:00";
+  var parsed = isoParse(cand);
+  if (parsed) return parsed;
+  for (var i = 0; i < STRPTIME.length; i++) {
+    parsed = tryStrptime(cand, STRPTIME[i]);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+function parseCount(text) {
+  // Returns {value: BigInt or null, valid: bool}, mirroring parse_count.
+  if (text === null || text === undefined) return { value: null, valid: true };
+  var t = pyStrip(String(text)).split(",").join("");
+  if (t === "") return { value: null, valid: true };
+  var m = /^([+-]?)([0-9](?:_?[0-9])*)$/.exec(t);
+  if (!m) return { value: null, valid: false };
+  var v = BigInt(m[2].replace(/_/g, ""));
+  if (m[1] === "-") v = -v;
+  if (v < 0n) return { value: null, valid: false };
+  return { value: v, valid: true };
+}
+function parseSemicolonList(text) {
+  if (text === null || text === undefined) return [];
+  return String(text).split(";").map(function (item) { return pyStrip(item); })
+    .filter(function (item) { return item !== ""; });
+}
+// Pure logic port of wp_database_doctor.py. No DOM access in this
+// block. Sizes are JS numbers (IEEE doubles, like Python floats);
+// row counts are BigInts; timestamps are the {micro, y, mo, d, h,
+// mi} shape from the shared helpers.
+var CORE_TABLES = ["wp_posts", "wp_postmeta", "wp_comments",
+  "wp_commentmeta", "wp_terms", "wp_term_taxonomy",
+  "wp_term_relationships", "wp_termmeta", "wp_users",
+  "wp_usermeta", "wp_options", "wp_links"];
+var CORE_SUFFIXES = CORE_TABLES.map(function (n) { return n.slice(3); })
+  .sort(function (a, b) { return b.length - a.length; });
+var CORE_OWNERS = ["wordpresscore", "core", "wordpress"];
+var PLUGIN_PREFIX_ALIASES = { "wc": "woocommerce" };
+var EMPTY_LARGE_MB = 1.0;
+function Finding(subject, rule, severity, message, line) {
+  return { subject: subject, rule: rule, severity: severity, message: message,
+           line: line === undefined ? null : line };
+}
+function findingStr(f) {
+  return f.severity.toUpperCase() + " [" + f.rule + "] " + f.subject + ": " + f.message;
+}
+function findColumn(header, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (header.indexOf(names[i]) >= 0) return names[i];
+  }
+  return null;
+}
+function truncateCp(text, width) {
+  var chars = Array.from(String(text));
+  if (chars.length <= width) return String(text);
+  return chars.slice(0, width - 3).join("") + "...";
+}
+// Exact Python "%.2f" formatting: round half even on the exact
+// binary value of the double.
+function roundedCents(value) {
+  // Returns BigInt cents, or null for inf/nan.
+  if (!isFinite(value)) return null;
+  var buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, value);
+  var bits = buf.getBigUint64(0);
+  var sign = (bits >> 63n) !== 0n ? -1n : 1n;
+  var expBits = Number((bits >> 52n) & 0x7ffn);
+  var frac = bits & ((1n << 52n) - 1n);
+  var mantissa, exp;
+  if (expBits === 0) { mantissa = frac; exp = -1074; }
+  else { mantissa = frac | (1n << 52n); exp = expBits - 1075; }
+  var scaled = mantissa * 100n;
+  var cents;
+  if (exp >= 0) {
+    cents = scaled << BigInt(exp);
+  } else {
+    var den = 1n << BigInt(-exp);
+    var q = scaled / den, r = scaled % den, twice = r * 2n;
+    if (twice > den) q += 1n;
+    else if (twice === den && q % 2n !== 0n) q += 1n;
+    cents = q;
+  }
+  return sign * cents;
+}
+function centsToFixed(cents) {
+  var neg = cents < 0n;
+  var digits = (neg ? -cents : cents).toString();
+  while (digits.length < 3) digits = "0" + digits;
+  return (neg ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
+}
+function pyFixed2(value) {
+  if (Number.isNaN(value)) return "nan";
+  if (value === Infinity) return "inf";
+  if (value === -Infinity) return "-inf";
+  var cents = roundedCents(value);
+  if (cents === 0n && (value < 0 || Object.is(value, -0))) return "-0.00";
+  return centsToFixed(cents);
+}
+function pyRound2(value) {
+  if (!isFinite(value)) return value;
+  var cents = roundedCents(value);
+  if (cents === 0n) return (value < 0 || Object.is(value, -0)) ? -0 : 0;
+  return Number(centsToFixed(cents));
+}
+function formatMb(value) {
+  if (value === null || value === undefined) return "-";
+  var s = pyFixed2(value);
+  if (s.indexOf(".") >= 0) {
+    s = s.replace(/0+$/, "").replace(/\.$/, "");
+  }
+  return s;
+}
+function pyFloatRepr(value) {
+  // Mirrors json.dumps of a Python float (float.__repr__).
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "Infinity";
+  if (value === -Infinity) return "-Infinity";
+  if (value === 0) return Object.is(value, -0) ? "-0.0" : "0.0";
+  var sign = value < 0 ? "-" : "";
+  var s = String(Math.abs(value));
+  var mant = s, expPart = 0;
+  var eIdx = s.indexOf("e");
+  if (eIdx >= 0) { mant = s.slice(0, eIdx); expPart = parseInt(s.slice(eIdx + 1), 10); }
+  var digits, exp;
+  var dot = mant.indexOf(".");
+  if (dot >= 0) {
+    var intPart = mant.slice(0, dot), fracPart = mant.slice(dot + 1);
+    if (intPart !== "0") {
+      digits = intPart + fracPart;
+      exp = intPart.length - 1 + expPart;
+    } else {
+      var zeros = 0;
+      while (zeros < fracPart.length && fracPart[zeros] === "0") zeros++;
+      digits = fracPart.slice(zeros);
+      exp = -(zeros + 1) + expPart;
+    }
+  } else {
+    digits = mant;
+    exp = mant.length - 1 + expPart;
+  }
+  digits = digits.replace(/0+$/, "") || "0";
+  if (exp >= -4 && exp < 16) {
+    var out;
+    if (exp >= digits.length - 1) {
+      out = digits + "0".repeat(exp - digits.length + 1) + ".0";
+    } else if (exp >= 0) {
+      out = digits.slice(0, exp + 1) + "." + digits.slice(exp + 1);
+    } else {
+      out = "0." + "0".repeat(-exp - 1) + digits;
+    }
+    return sign + out;
+  }
+  var mantOut = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
+  var expStr = String(Math.abs(exp));
+  if (expStr.length < 2) expStr = "0" + expStr;
+  return sign + mantOut + "e" + (exp < 0 ? "-" : "+") + expStr;
+}
+function floatJson(value) {
+  if (value === null || value === undefined) return null;
+  return { __raw: pyFloatRepr(value) };
+}
+var PY_FLOAT_RE = /^[+-]?([0-9](?:_?[0-9])*)?(\.([0-9](?:_?[0-9])*)?)?([eE][+-]?[0-9](?:_?[0-9])*)?$/;
+function pyParseFloat(text) {
+  // Mirrors float(str) for the inputs this tool sees. Returns null
+  // when Python would raise ValueError.
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var low = t.toLowerCase();
+  var sign = 1, body = low;
+  if (body[0] === "+" || body[0] === "-") {
+    if (body[0] === "-") sign = -1;
+    body = body.slice(1);
+  }
+  if (body === "inf" || body === "infinity") return sign * Infinity;
+  if (body === "nan") return NaN;
+  var m = PY_FLOAT_RE.exec(t);
+  if (!m || (m[1] === undefined && m[3] === undefined)) return null;
+  return Number(t.replace(/_/g, ""));
+}
+function parseRowCount(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var m = /^([+-]?)([0-9](?:_?[0-9])*)$/.exec(t);
+  if (!m) return null;
+  var v = BigInt(m[2].replace(/_/g, ""));
+  if (m[1] === "-") v = -v;
+  if (v < 0n) return null;
+  return v;
+}
+function parseSize(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var v = pyParseFloat(t);
+  if (v === null) return null;
+  if (v < 0) return null;
+  return v;
+}
+function coreSuffixOf(name) {
+  var lowered = String(name).toLowerCase();
+  for (var i = 0; i < CORE_SUFFIXES.length; i++) {
+    if (lowered.endsWith("_" + CORE_SUFFIXES[i])) return CORE_SUFFIXES[i];
+  }
+  return null;
+}
+function corePrefixOf(name, suffix) {
+  var chars = Array.from(String(name));
+  return chars.slice(0, chars.length - (suffix.length + 1)).join("") + "_";
+}
+function isCoreTable(name, sitePrefix) {
+  var suffix = coreSuffixOf(name);
+  if (suffix === null) return false;
+  return corePrefixOf(name, suffix).toLowerCase() === sitePrefix.toLowerCase();
+}
+function detectSitePrefix(tables) {
+  var counts = new Map(), order = [];
+  tables.forEach(function (table) {
+    var suffix = coreSuffixOf(table.name);
+    if (suffix === null) return;
+    var prefix = corePrefixOf(table.name, suffix);
+    if (!counts.has(prefix)) { counts.set(prefix, 0); order.push(prefix); }
+    counts.set(prefix, counts.get(prefix) + 1);
+  });
+  if (!order.length) return "wp_";
+  var best = order[0];
+  order.forEach(function (prefix) {
+    if (counts.get(prefix) > counts.get(best)) best = prefix;
+  });
+  return best;
+}
+function isMultisitePrefix(prefix, sitePrefix) {
+  if (!prefix.startsWith(sitePrefix)) return false;
+  var rest = prefix.slice(sitePrefix.length);
+  return rest.length > 1 && rest.endsWith("_") && /^\p{Nd}+$/u.test(rest.slice(0, -1));
+}
+function pluginPrefixOf(name, sitePrefix) {
+  var remainder = String(name);
+  if (remainder.toLowerCase().startsWith(sitePrefix.toLowerCase())) {
+    remainder = remainder.slice(sitePrefix.length);
+  }
+  return remainder.split("_")[0];
+}
+var ALNUM_RE = /[\p{L}\p{N}]/u;
+function normalizePluginName(text) {
+  var out = "";
+  for (const ch of pyStrip(String(text)).toLowerCase()) {
+    if (ALNUM_RE.test(ch)) out += ch;
+  }
+  return out;
+}
+function pluginTokens(text) {
+  return pyStrip(String(text)).toLowerCase().split(/[^a-z0-9]+/)
+    .filter(function (t) { return t !== ""; });
+}
+function matchesPlugin(value, entry) {
+  if (!value || !entry) return false;
+  var normValue = normalizePluginName(value);
+  var normEntry = normalizePluginName(entry);
+  if (!normValue || !normEntry) return false;
+  var candidates = [normValue];
+  if (Object.prototype.hasOwnProperty.call(PLUGIN_PREFIX_ALIASES, normValue)) {
+    candidates.push(normalizePluginName(PLUGIN_PREFIX_ALIASES[normValue]));
+  }
+  for (var i = 0; i < candidates.length; i++) {
+    var candidate = candidates[i];
+    if (candidate === normEntry) return true;
+    if (cpLen(candidate) >= 2 && normEntry.startsWith(candidate)) return true;
+    if (cpLen(normEntry) >= 2 && candidate.startsWith(normEntry)) return true;
+    if (pluginTokens(entry).indexOf(candidate) >= 0) return true;
+  }
+  return false;
+}
+function loadActivePluginsText(text) {
+  var entries = [];
+  String(text).split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/).forEach(function (line) {
+    var stripped = pyStrip(line);
+    if (!stripped || stripped[0] === "#") return;
+    entries.push(stripped);
+  });
+  return entries;
+}
+function parseTables(text) {
+  var findings = [], tables = [];
+  var rows = parseCsvRows(String(text));
+  if (!rows.length) throw new Error("input is empty, no header row found");
+  var header = rows[0].map(function (n) { return pyStrip(n).replace(/^\uFEFF+/, ""); });
+  var tableColumn = findColumn(header, ["table", "table_name", "name"]);
+  var rowsColumn = findColumn(header, ["rows", "row_count", "row count"]);
+  var dataColumn = findColumn(header, ["data_mb", "data_size_mb", "data size", "data_size", "data"]);
+  var indexColumn = findColumn(header, ["index_mb", "index_size_mb", "index size", "index_size", "index"]);
+  var overheadColumn = findColumn(header, ["overhead_mb", "overhead"]);
+  var engineColumn = findColumn(header, ["engine"]);
+  var collationColumn = findColumn(header, ["collation"]);
+  var optimizedColumn = findColumn(header, ["last_optimized", "optimized", "last_checked", "last optimized", "last checked", "optimized_date", "checked_date", "last_optimized_date"]);
+  var ownerColumn = findColumn(header, ["plugin_owner", "plugin", "owner"]);
+  if (tableColumn === null) {
+    throw new Error("input has no table column (header is: " + header.join(", ") + ")");
+  }
+  for (var idx = 1; idx < rows.length; idx++) {
+    var lineNumber = idx + 1;
+    var row = rows[idx];
+    if (!row.length || row.every(function (cell) { return pyStrip(cell) === ""; })) continue;
+    if (row.length !== header.length) {
+      findings.push(Finding("row " + lineNumber, "malformed-row", "error",
+        "row has " + row.length + " fields but the header has " + header.length +
+        ", so the row was skipped"));
+      continue;
+    }
+    var cells = new Map();
+    header.forEach(function (name, i) { cells.set(name, pyStrip(row[i])); });
+    function cell(col) { return col === null ? "" : cells.get(col); }
+    var subject = "row " + lineNumber;
+    var name = cells.get(tableColumn);
+    if (!name) {
+      findings.push(Finding(subject, "missing-table", "error",
+        "row has no table name, so it was skipped"));
+      continue;
+    }
+    var rowCount = null;
+    if (rowsColumn !== null) {
+      rowCount = parseRowCount(cells.get(rowsColumn));
+      if (rowCount === null) {
+        findings.push(Finding(subject, "invalid-rows", "error",
+          "rows " + pyRepr(cells.get(rowsColumn)) +
+          " is not a whole number, so the row was skipped"));
+        continue;
+      }
+    }
+    var dataMb = null;
+    if (dataColumn !== null) {
+      dataMb = parseSize(cells.get(dataColumn));
+      if (dataMb === null) {
+        findings.push(Finding(subject, "invalid-data-size", "error",
+          "data size " + pyRepr(cells.get(dataColumn)) +
+          " is not a number, so the row was skipped"));
+        continue;
+      }
+    }
+    var indexMb = null;
+    if (indexColumn !== null) {
+      indexMb = parseSize(cells.get(indexColumn));
+      if (indexMb === null) {
+        findings.push(Finding(subject, "invalid-index-size", "error",
+          "index size " + pyRepr(cells.get(indexColumn)) +
+          " is not a number, so the row was skipped"));
+        continue;
+      }
+    }
+    var overheadMb = null;
+    if (overheadColumn !== null) {
+      overheadMb = parseSize(cells.get(overheadColumn));
+      if (overheadMb === null) {
+        findings.push(Finding(subject, "invalid-overhead", "error",
+          "overhead " + pyRepr(cells.get(overheadColumn)) +
+          " is not a number, so the row was skipped"));
+        continue;
+      }
+    }
+    var optimized = null;
+    if (optimizedColumn !== null) {
+      var rawOptimized = cells.get(optimizedColumn);
+      if (rawOptimized) {
+        optimized = parseTimestamp(rawOptimized);
+        if (optimized === null) {
+          findings.push(Finding(subject, "invalid-optimized-date", "error",
+            "last optimized date " + pyRepr(rawOptimized) +
+            " is not a readable date, so the row was skipped"));
+          continue;
+        }
+      }
+    }
+    tables.push({
+      name: name,
+      rows: rowCount,
+      data_mb: dataMb,
+      index_mb: indexMb,
+      overhead_mb: overheadMb,
+      engine: cell(engineColumn),
+      collation: cell(collationColumn),
+      optimized: optimized,
+      owner: cell(ownerColumn),
+      line: lineNumber
+    });
+  }
+  return { tables: tables, findings: findings };
+}
+function totalSize(table) {
+  if (table.data_mb === null || table.index_mb === null) return null;
+  return table.data_mb + table.index_mb;
+}
+function checkOversized(tables, maxTableMb) {
+  var findings = [];
+  tables.forEach(function (table) {
+    var size = totalSize(table);
+    if (size === null) return;
+    if (size > maxTableMb) {
+      findings.push(Finding(table.name, "oversized", "error",
+        "table " + table.name + " totals " + formatMb(size) +
+        " MB, over the --max-table-mb limit of " + formatMb(maxTableMb) +
+        " MB, so archive or prune old rows, or raise the limit if the size is expected",
+        table.line));
+    }
+  });
+  return findings;
+}
+function checkOverhead(tables, maxOverheadMb) {
+  var findings = [];
+  tables.forEach(function (table) {
+    if (table.overhead_mb === null) return;
+    if (table.overhead_mb > maxOverheadMb) {
+      findings.push(Finding(table.name, "overhead", "warning",
+        "table " + table.name + " has " + formatMb(table.overhead_mb) +
+        " MB of overhead, over the --max-overhead-mb limit of " + formatMb(maxOverheadMb) +
+        " MB, so run OPTIMIZE TABLE to reclaim it", table.line));
+    }
+  });
+  return findings;
+}
+function checkMyisam(tables) {
+  var findings = [];
+  tables.forEach(function (table) {
+    if (!table.engine) return;
+    if (pyStrip(table.engine).toLowerCase() === "myisam") {
+      findings.push(Finding(table.name, "myisam", "error",
+        "table " + table.name + " uses the MyISAM engine, which has no crash " +
+        "recovery and locks the whole table on writes, so convert it to InnoDB " +
+        "with ALTER TABLE " + table.name + " ENGINE=InnoDB", table.line));
+    }
+  });
+  return findings;
+}
+function checkOrphaned(tables, activePlugins, sitePrefix) {
+  var findings = [];
+  if (activePlugins === null) return findings;
+  tables.forEach(function (table) {
+    if (isCoreTable(table.name, sitePrefix)) return;
+    if (CORE_OWNERS.indexOf(normalizePluginName(table.owner)) >= 0) return;
+    var prefix = pluginPrefixOf(table.name, sitePrefix);
+    var matched = activePlugins.some(function (entry) {
+      return matchesPlugin(prefix, entry) || matchesPlugin(table.owner, entry);
+    });
+    if (!matched) {
+      findings.push(Finding(table.name, "orphaned", "error",
+        "table " + table.name + " (prefix " + prefix + ") matches no active " +
+        "plugin, so check whether its plugin was removed and drop the table if " +
+        "nothing needs it", table.line));
+    }
+  });
+  return findings;
+}
+function checkEmptyLarge(tables) {
+  var findings = [];
+  tables.forEach(function (table) {
+    if (table.rows === null || table.rows !== 0n) return;
+    var size = totalSize(table);
+    if (size === null) return;
+    if (size > EMPTY_LARGE_MB) {
+      findings.push(Finding(table.name, "empty-large", "error",
+        "table " + table.name + " has 0 rows but totals " + formatMb(size) +
+        " MB, so it holds leftover data or overhead, drop it or truncate it",
+        table.line));
+    }
+  });
+  return findings;
+}
+function checkStale(tables, asOf, staleDays) {
+  var findings = [];
+  tables.forEach(function (table) {
+    if (table.optimized === null) return;
+    var age = daysBetween(asOf, table.optimized);
+    if (BigInt(age) > staleDays) {
+      findings.push(Finding(table.name, "stale", "warning",
+        "table " + table.name + " was last optimized " + fmtDate(table.optimized) +
+        ", more than " + staleDays.toString() +
+        " days ago, so run OPTIMIZE TABLE or ANALYZE TABLE", table.line));
+    }
+  });
+  return findings;
+}
+function checkMissingCore(tables, sitePrefix) {
+  var findings = [];
+  CORE_TABLES.forEach(function (canonical) {
+    var suffix = canonical.slice(3);
+    var present = tables.some(function (table) {
+      return isCoreTable(table.name, sitePrefix) && coreSuffixOf(table.name) === suffix;
+    });
+    if (!present) {
+      findings.push(Finding("database", "missing-core", "error",
+        "core table " + canonical + " is missing from the export, so check " +
+        "whether the export is complete or the table was dropped"));
+    }
+  });
+  return findings;
+}
+function checkDuplicatePrefix(tables, sitePrefix) {
+  var findings = [];
+  var bySuffix = new Map();
+  tables.forEach(function (table) {
+    var suffix = coreSuffixOf(table.name);
+    if (suffix === null) return;
+    var prefix = corePrefixOf(table.name, suffix);
+    if (isMultisitePrefix(prefix, sitePrefix)) return;
+    if (!bySuffix.has(suffix)) bySuffix.set(suffix, []);
+    bySuffix.get(suffix).push([prefix, table]);
+  });
+  bySuffix.forEach(function (entries) {
+    var firstPrefix = entries[0][0], firstTable = entries[0][1];
+    entries.slice(1).forEach(function (entry) {
+      var prefix = entry[0], table = entry[1];
+      if (prefix === firstPrefix) return;
+      findings.push(Finding(table.name, "duplicate-prefix", "error",
+        "table " + table.name + " is a second copy of core table " +
+        firstTable.name + " under the " + prefix +
+        " prefix, so check whether it is a leftover copy and drop it if " +
+        "nothing needs it", table.line));
+    });
+  });
+  return findings;
+}
+function checkCollation(tables, siteCollation) {
+  var findings = [];
+  tables.forEach(function (table) {
+    if (!table.collation) return;
+    if (pyStrip(table.collation).toLowerCase() !== pyStrip(siteCollation).toLowerCase()) {
+      findings.push(Finding(table.name, "collation-mismatch", "warning",
+        "table " + table.name + " uses collation " + table.collation +
+        ", not the site collation " + siteCollation +
+        ", so convert it to avoid mixed-collation join errors", table.line));
+    }
+  });
+  return findings;
+}
+function audit(tables, asOf, maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation) {
+  var sitePrefix = detectSitePrefix(tables);
+  var findings = [];
+  findings = findings.concat(checkOversized(tables, maxTableMb));
+  findings = findings.concat(checkOverhead(tables, maxOverheadMb));
+  findings = findings.concat(checkMyisam(tables));
+  findings = findings.concat(checkOrphaned(tables, activePlugins, sitePrefix));
+  findings = findings.concat(checkEmptyLarge(tables));
+  findings = findings.concat(checkStale(tables, asOf, staleDays));
+  findings = findings.concat(checkMissingCore(tables, sitePrefix));
+  findings = findings.concat(checkDuplicatePrefix(tables, sitePrefix));
+  findings = findings.concat(checkCollation(tables, siteCollation));
+  return findings;
+}
+function largestTables(tables, findings) {
+  var counts = new Map();
+  findings.forEach(function (item) {
+    if (item.line === null) return;
+    if (!counts.has(item.line)) counts.set(item.line, [0, 0]);
+    var c = counts.get(item.line);
+    if (item.severity === "error") c[0] += 1;
+    else c[1] += 1;
+  });
+  var rows = tables.map(function (table) {
+    var c = counts.get(table.line) || [0, 0];
+    var status = c[0] > 0 ? "high" : (c[1] > 0 ? "medium" : "clean");
+    return {
+      table: table.name,
+      rows: table.rows,
+      data_mb: table.data_mb,
+      index_mb: table.index_mb,
+      total_mb: totalSize(table),
+      overhead_mb: table.overhead_mb,
+      engine: table.engine || null,
+      collation: table.collation || null,
+      errors: c[0],
+      warnings: c[1],
+      findings: c[0] + c[1],
+      status: status
+    };
+  });
+  rows.sort(function (a, b) {
+    // Python sorts by (-total, name.casefold()) with tuple
+    // comparison; a NaN total compares false both ways.
+    var ka = -(a.total_mb !== null ? a.total_mb : -1.0);
+    var kb = -(b.total_mb !== null ? b.total_mb : -1.0);
+    var aLess = ka < kb || (ka === kb &&
+      cmpPyStr(a.table.toLowerCase(), b.table.toLowerCase()) < 0);
+    var bLess = kb < ka || (ka === kb &&
+      cmpPyStr(b.table.toLowerCase(), a.table.toLowerCase()) < 0);
+    if (aLess) return -1;
+    if (bLess) return 1;
+    return 0;
+  });
+  return rows;
+}
+function countRule(findings, rule) {
+  return findings.filter(function (f) { return f.rule === rule; }).length;
+}
+function summarize(tables, findings) {
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.filter(function (f) { return f.severity === "warning"; }).length;
+  var badDataRules = ["malformed-row", "missing-table", "invalid-rows",
+    "invalid-data-size", "invalid-index-size", "invalid-overhead",
+    "invalid-optimized-date"];
+  var sitePrefix = detectSitePrefix(tables);
+  var corePresent = CORE_TABLES.filter(function (canonical) {
+    return tables.some(function (table) {
+      return isCoreTable(table.name, sitePrefix) &&
+        coreSuffixOf(table.name) === canonical.slice(3);
+    });
+  }).length;
+  var totalRows = 0n;
+  var totalData = 0, totalIndex = 0, totalOverhead = 0, totalSizeSum = 0;
+  var seenData = false, seenIndex = false, seenOverhead = false, seenSize = false;
+  tables.forEach(function (table) {
+    if (table.rows !== null) totalRows += table.rows;
+    if (table.data_mb !== null) { totalData += table.data_mb; seenData = true; }
+    if (table.index_mb !== null) { totalIndex += table.index_mb; seenIndex = true; }
+    if (table.overhead_mb !== null) { totalOverhead += table.overhead_mb; seenOverhead = true; }
+    var size = totalSize(table);
+    if (size !== null) { totalSizeSum += size; seenSize = true; }
+  });
+  return {
+    tables: tables.length,
+    findings: findings.length,
+    errors: errors,
+    warnings: warnings,
+    total_rows: totalRows,
+    // Python sum() of no values is int 0, and round(0, 2) stays
+    // int, so empty totals render as 0 in JSON, not 0.0.
+    total_data_mb: seenData ? pyRound2(totalData) : 0,
+    total_index_mb: seenIndex ? pyRound2(totalIndex) : 0,
+    total_overhead_mb: seenOverhead ? pyRound2(totalOverhead) : 0,
+    total_size_mb: seenSize ? pyRound2(totalSizeSum) : 0,
+    total_data_mb_is_int: !seenData,
+    total_index_mb_is_int: !seenIndex,
+    total_overhead_mb_is_int: !seenOverhead,
+    total_size_mb_is_int: !seenSize,
+    core_tables_present: corePresent,
+    core_tables_total: CORE_TABLES.length,
+    innodb_tables: tables.filter(function (t) {
+      return pyStrip(t.engine).toLowerCase() === "innodb";
+    }).length,
+    myisam_tables: tables.filter(function (t) {
+      return pyStrip(t.engine).toLowerCase() === "myisam";
+    }).length,
+    oversized: countRule(findings, "oversized"),
+    overhead: countRule(findings, "overhead"),
+    myisam: countRule(findings, "myisam"),
+    orphaned: countRule(findings, "orphaned"),
+    empty_large: countRule(findings, "empty-large"),
+    stale: countRule(findings, "stale"),
+    missing_core: countRule(findings, "missing-core"),
+    duplicate_prefix: countRule(findings, "duplicate-prefix"),
+    collation_mismatch: countRule(findings, "collation-mismatch"),
+    bad_data: findings.filter(function (f) {
+      return badDataRules.indexOf(f.rule) >= 0;
+    }).length,
+    largest_tables: largestTables(tables, findings)
+  };
+}
+function formatSize(value) {
+  if (value === null || value === undefined) return "-";
+  return pyFixed2(value);
+}
+function formatCount(value) {
+  if (value === null || value === undefined) return "-";
+  return value.toString();
+}
+function renderText(tables, findings, summary) {
+  var lines = findings.map(findingStr);
+  lines.push("");
+  lines.push("Tables: " + summary.tables + ", findings: " + summary.findings +
+    ", errors: " + summary.errors + ", warnings: " + summary.warnings);
+  lines.push("Rows: " + summary.total_rows.toString() +
+    ", total size: " + pyFixed2(summary.total_size_mb) +
+    " MB (data " + pyFixed2(summary.total_data_mb) +
+    " MB, index " + pyFixed2(summary.total_index_mb) +
+    " MB, overhead " + pyFixed2(summary.total_overhead_mb) +
+    " MB), core tables: " + summary.core_tables_present + " of " +
+    summary.core_tables_total + ", InnoDB: " + summary.innodb_tables +
+    ", MyISAM: " + summary.myisam_tables);
+  lines.push("Oversized tables: " + summary.oversized +
+    ", overhead: " + summary.overhead +
+    ", MyISAM tables: " + summary.myisam +
+    ", orphaned tables: " + summary.orphaned +
+    ", empty but large: " + summary.empty_large +
+    ", stale tables: " + summary.stale +
+    ", missing core tables: " + summary.missing_core +
+    ", duplicate prefixes: " + summary.duplicate_prefix +
+    ", collation mismatches: " + summary.collation_mismatch +
+    ", bad data: " + summary.bad_data);
+  lines.push("");
+  lines.push("Largest tables:");
+  lines.push(padRightCp("table", 28) + " " + padLeftCp("rows", 8) + " " +
+    padLeftCp("data MB", 8) + " " + padLeftCp("index MB", 8) + " " +
+    padLeftCp("total MB", 8) + " " + padLeftCp("over MB", 8) + " " +
+    padRightCp("engine", 7) + " " + padRightCp("collation", 18) + " " +
+    padLeftCp("findings", 8) + " " + padLeftCp("status", 6));
+  summary.largest_tables.forEach(function (row) {
+    lines.push(padRightCp(truncateCp(row.table, 28), 28) + " " +
+      padLeftCp(formatCount(row.rows), 8) + " " +
+      padLeftCp(formatSize(row.data_mb), 8) + " " +
+      padLeftCp(formatSize(row.index_mb), 8) + " " +
+      padLeftCp(formatSize(row.total_mb), 8) + " " +
+      padLeftCp(formatSize(row.overhead_mb), 8) + " " +
+      padRightCp(truncateCp(row.engine || "-", 7), 7) + " " +
+      padRightCp(truncateCp(row.collation || "-", 18), 18) + " " +
+      padLeftCp(String(row.findings), 8) + " " +
+      padLeftCp(row.status, 6));
+  });
+  if (summary.findings === 0) {
+    lines.push("");
+    lines.push("All tables clean.");
+  }
+  return lines.join("\n") + "\n";
+}
+function renderJson(tables, findings, summary) {
+  var report = {};
+  Object.keys(summary).forEach(function (k) {
+    if (k.slice(-7) === "_is_int") return;
+    if (k === "largest_tables") {
+      report[k] = summary[k].map(function (row) {
+        return {
+          table: row.table,
+          rows: row.rows,
+          data_mb: floatJson(row.data_mb),
+          index_mb: floatJson(row.index_mb),
+          total_mb: floatJson(row.total_mb),
+          overhead_mb: floatJson(row.overhead_mb),
+          engine: row.engine,
+          collation: row.collation,
+          errors: row.errors,
+          warnings: row.warnings,
+          findings: row.findings,
+          status: row.status
+        };
+      });
+    } else if (k === "total_data_mb" || k === "total_index_mb" ||
+               k === "total_overhead_mb" || k === "total_size_mb") {
+      report[k] = summary[k + "_is_int"] ? { __raw: "0" } : floatJson(summary[k]);
+    } else {
+      report[k] = summary[k];
+    }
+  });
+  report.findings = findings.map(function (f) {
+    return { subject: f.subject, rule: f.rule, severity: f.severity, message: f.message };
+  });
+  return pyJson(report, 0) + "\n";
+}
+function parseFloatOption(v, defValue, flagName, kind) {
+  if (v === undefined || v === null || v === "") return defValue;
+  var value = pyParseFloat(String(v));
+  if (value === null) {
+    throw new Error("argument " + flagName + ": " + pyRepr(String(v)) + " is not a valid number");
+  }
+  if (kind === "positive" && value <= 0) {
+    throw new Error("argument " + flagName + ": value must be greater than 0");
+  }
+  if (kind === "nonneg" && value < 0) {
+    throw new Error("argument " + flagName + ": value must not be negative");
+  }
+  return value;
+}
+function parseIntOptionBig(v, defValue, flagName) {
+  if (v === undefined || v === null || v === "") return defValue;
+  var t = pyStrip(String(v));
+  var m = /^([+-]?)([0-9](?:_?[0-9])*)$/.exec(t);
+  if (!m) {
+    throw new Error("argument " + flagName + ": " + pyRepr(String(v)) + " is not a valid whole number");
+  }
+  var value = BigInt(m[2].replace(/_/g, ""));
+  return m[1] === "-" ? -value : value;
+}
+window.runTool = function (csvText, options) {
+  options = options || {};
+  try {
+    var maxTableMb = parseFloatOption(options.maxTableMb, 100.0, "--max-table-mb", "positive");
+    var maxOverheadMb = parseFloatOption(options.maxOverheadMb, 10.0, "--max-overhead-mb", "nonneg");
+    var staleDays = parseIntOptionBig(options.staleDays, 180n, "--stale-days");
+    if (staleDays < 0n) {
+      throw new Error("argument --stale-days: value must not be negative");
+    }
+    var siteCollation = (options.siteCollation === undefined || options.siteCollation === null)
+      ? "utf8mb4_unicode_ci" : String(options.siteCollation);
+    var asOf;
+    if (options.asOf === undefined || options.asOf === null || String(options.asOf) === "") {
+      asOf = nowTs();
+    } else {
+      asOf = parseTimestamp(String(options.asOf));
+      if (asOf === null) {
+        return "ERROR: --as-of " + pyRepr(String(options.asOf)) + " is not a readable date\n";
+      }
+    }
+    var activePlugins = (options.activePluginsText === undefined || options.activePluginsText === null)
+      ? null : loadActivePluginsText(String(options.activePluginsText));
+    var parsed = parseTables(csvText === undefined || csvText === null ? "" : String(csvText));
+    var findings = parsed.findings.concat(audit(parsed.tables, asOf,
+      maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation));
+    var summary = summarize(parsed.tables, findings);
+    if (options.json) return renderJson(parsed.tables, findings, summary);
+    return renderText(parsed.tables, findings, summary);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "bigint") return value.toString();
+  if (value && value.__raw !== undefined) return value.__raw;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(value[k], ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+</script>
+<script>
+var SAMPLE = "table,rows,data_mb,index_mb,overhead_mb,engine,collation,last_optimized,plugin_owner\nwp_posts,18420,96.40,8.20,0.40,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_postmeta,96410,210.75,64.30,12.80,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_comments,3210,4.10,1.20,0.10,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_commentmeta,8420,2.30,0.90,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_terms,486,0.30,0.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_term_taxonomy,512,0.40,0.30,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_term_relationships,28440,3.80,2.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_termmeta,1204,0.60,0.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_users,128,0.20,0.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_usermeta,9640,3.20,1.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_options,3420,2.10,0.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core\nwp_woocommerce_sessions,48210,88.20,11.80,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-15,WooCommerce\nwp_woocommerce_order_items,31240,42.60,9.40,10.00,InnoDB,utf8mb4_unicode_ci,2026-11-15,WooCommerce\nwp_actionscheduler_actions,128400,96.30,21.40,10.01,InnoDB,utf8mb4_unicode_ci,2026-06-01,WooCommerce\nwp_actionscheduler_logs,96400,54.10,12.20,4.60,MyISAM,utf8mb4_unicode_ci,2026-06-01,WooCommerce\nwp_yoast_seo_links,18420,12.40,6.10,0.00,InnoDB,utf8mb4_unicode_520_ci,2026-11-20,Yoast SEO\nwp_yoast_indexable,22100,18.90,8.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,Yoast SEO\nwp_gf_entry,8420,9.80,3.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-05-20,Gravity Forms\nwp_gf_entry_meta,96400,28.40,9.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-05-20,Gravity Forms\nwp_old_plugin_data,0,1.20,0.40,0.00,InnoDB,utf8mb4_unicode_ci,2025-01-10,\nwp_empty_cache,0,0.00,0.00,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nwp_backup_posts,18420,96.40,8.20,0.40,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nwp_rank_math_analytics,1240,1.20,0.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-06-09,Rank Math\nwp_redirection_logs,9640,2.40,1.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-06-08,Redirection\nbad_row_only_three_fields,xxx,yyy\n,1,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nbad_rows,many,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nbad_data,1,huge,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nbad_overhead,1,1.00,0.50,lots,InnoDB,utf8mb4_unicode_ci,2026-11-20,\nbad_date,1,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,not-a-date,\n";
+var PLUGINS_SAMPLE = "# Active plugins on the sample site, one per line.\n# Blank lines and lines starting with # are ignored.\nwoocommerce\naction-scheduler\nyoast-seo\nrank-math\nredirection\n";
+var inputEl = document.getElementById("input");
+var pluginsEl = document.getElementById("plugins-input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var asOfEl = document.getElementById("opt-asof");
+var maxTableEl = document.getElementById("opt-max-table");
+var maxOverheadEl = document.getElementById("opt-max-overhead");
+var staleEl = document.getElementById("opt-stale");
+var collationEl = document.getElementById("opt-collation");
+var lastReport = "";
+function readFileInto(el, input) {
+  input.addEventListener("change", function (ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { el.value = String(reader.result || ""); };
+    reader.readAsText(f);
+  });
+}
+readFileInto(inputEl, document.getElementById("file"));
+readFileInto(pluginsEl, document.getElementById("plugins-file"));
+function runNow() {
+  var options = {
+    maxTableMb: maxTableEl.value,
+    maxOverheadMb: maxOverheadEl.value,
+    staleDays: staleEl.value,
+    siteCollation: collationEl.value,
+    asOf: asOfEl.value,
+    json: formatEl.value === "json",
+    activePluginsText: pluginsEl.value === "" ? null : pluginsEl.value
+  };
+  try {
+    lastReport = window.runTool(inputEl.value, options);
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  pluginsEl.value = PLUGINS_SAMPLE;
+  maxTableEl.value = "100";
+  maxOverheadEl.value = "10";
+  staleEl.value = "180";
+  collationEl.value = "utf8mb4_unicode_ci";
+  asOfEl.value = "2026-12-06";
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = formatEl.value === "json" ? "wp-database-report.json" : "wp-database-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>
