@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+* Add a `--prefix` flag taking the site table
+  prefix explicitly, for example `wp_` or
+  `mysite_`, used as-is including its trailing
+  underscore instead of auto-detection from the
+  core tables. When given it replaces
+  auto-detection everywhere the prefix is used:
+  the core table check, the orphan check, and
+  the duplicate prefix check.
+
 ## 1.0.0 - 2026-12-09
 
 Initial release.
