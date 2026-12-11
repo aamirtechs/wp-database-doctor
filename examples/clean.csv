@@ -1,0 +1,13 @@
+table,rows,data_mb,index_mb,overhead_mb,engine,collation,last_optimized,plugin_owner
+wp_posts,18420,80.00,8.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_postmeta,96410,50.00,10.00,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_comments,3210,4.10,1.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_commentmeta,8420,2.30,0.90,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_terms,486,0.30,0.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_term_taxonomy,512,0.40,0.30,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_term_relationships,28440,3.80,2.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_termmeta,1204,0.60,0.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_users,128,0.20,0.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_usermeta,9640,3.20,1.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_options,3420,2.10,0.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_links,0,0.00,0.00,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core

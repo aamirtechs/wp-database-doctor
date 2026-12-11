@@ -1,0 +1,31 @@
+table,rows,data_mb,index_mb,overhead_mb,engine,collation,last_optimized,plugin_owner
+wp_posts,18420,96.40,8.20,0.40,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_postmeta,96410,210.75,64.30,12.80,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_comments,3210,4.10,1.20,0.10,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_commentmeta,8420,2.30,0.90,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_terms,486,0.30,0.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_term_taxonomy,512,0.40,0.30,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_term_relationships,28440,3.80,2.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_termmeta,1204,0.60,0.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_users,128,0.20,0.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_usermeta,9640,3.20,1.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_options,3420,2.10,0.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,WordPress core
+wp_woocommerce_sessions,48210,88.20,11.80,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-15,WooCommerce
+wp_woocommerce_order_items,31240,42.60,9.40,10.00,InnoDB,utf8mb4_unicode_ci,2026-11-15,WooCommerce
+wp_actionscheduler_actions,128400,96.30,21.40,10.01,InnoDB,utf8mb4_unicode_ci,2026-06-01,WooCommerce
+wp_actionscheduler_logs,96400,54.10,12.20,4.60,MyISAM,utf8mb4_unicode_ci,2026-06-01,WooCommerce
+wp_yoast_seo_links,18420,12.40,6.10,0.00,InnoDB,utf8mb4_unicode_520_ci,2026-11-20,Yoast SEO
+wp_yoast_indexable,22100,18.90,8.40,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,Yoast SEO
+wp_gf_entry,8420,9.80,3.20,0.00,InnoDB,utf8mb4_unicode_ci,2026-05-20,Gravity Forms
+wp_gf_entry_meta,96400,28.40,9.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-05-20,Gravity Forms
+wp_old_plugin_data,0,1.20,0.40,0.00,InnoDB,utf8mb4_unicode_ci,2025-01-10,
+wp_empty_cache,0,0.00,0.00,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+wp_backup_posts,18420,96.40,8.20,0.40,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+wp_rank_math_analytics,1240,1.20,0.60,0.00,InnoDB,utf8mb4_unicode_ci,2026-06-09,Rank Math
+wp_redirection_logs,9640,2.40,1.10,0.00,InnoDB,utf8mb4_unicode_ci,2026-06-08,Redirection
+bad_row_only_three_fields,xxx,yyy
+,1,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+bad_rows,many,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+bad_data,1,huge,0.50,0.00,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+bad_overhead,1,1.00,0.50,lots,InnoDB,utf8mb4_unicode_ci,2026-11-20,
+bad_date,1,1.00,0.50,0.00,InnoDB,utf8mb4_unicode_ci,not-a-date,

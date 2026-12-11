@@ -1,0 +1,7 @@
+# Active plugins on the sample site, one per line.
+# Blank lines and lines starting with # are ignored.
+woocommerce
+action-scheduler
+yoast-seo
+rank-math
+redirection

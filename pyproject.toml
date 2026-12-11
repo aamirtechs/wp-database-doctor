@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wp-database-doctor"
+version = "1.0.0"
+description = "Audit a WordPress database tables CSV export for tables over a size cap, tables with overhead above a cap, MyISAM tables, orphaned tables matching no active plugin, tables with zero rows but size above a cap, tables not optimized in a long time, missing core tables, duplicate table prefixes, and tables whose collation differs from the site default"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+wp-database-doctor = "wp_database_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["wp_database_doctor"]
