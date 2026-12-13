@@ -730,6 +730,15 @@ class TestTotals(unittest.TestCase):
 class TestSampleFiles(unittest.TestCase):
     """The shipped example files with exact counts."""
 
+    def test_empty_table_threshold(self):
+        for limit, expected in [("2", 0), ("1.6", 0), ("1.59", 1), ("0", 1)]:
+            with self.subTest(limit=limit):
+                code, out, err = run_sample_file("--empty-large-mb", limit)
+                self.assertEqual(code, 0, err)
+                self.assertIn("empty but large: %d" % expected, out)
+                if limit == "2":
+                    self.assertIn("findings: 27, errors: 18, warnings: 9", out)
+
     def test_sample_counts(self):
         code, out, err = run_sample_file()
         self.assertEqual(code, 0)

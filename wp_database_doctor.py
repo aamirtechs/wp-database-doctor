@@ -105,13 +105,9 @@ README and CHANGELOG:
   never orphaned. A missing or unreadable
   --active-plugins file is an error, exit
   code 2.
-* An empty-but-large table is a table with
-  zero rows and a total size above a fixed
-  1 MB, so zero rows and exactly 1 MB passes
-  and 1.01 fails, and zero rows with 0 MB
-  passes. The threshold is fixed in this
-  version; a --empty-large-mb flag is a
-  seeded good first issue.
+* An empty-but-large table has zero rows and a total size
+  strictly above --empty-large-mb (default 1 MB). Set it to
+  0 to flag any nonzero size. A table at the limit passes.
 * A stale table is a table whose last
   optimized date is more than --stale-days
   (default 180) days before --as-of, so a
@@ -799,7 +795,7 @@ def check_orphaned(tables, active_plugins, site_prefix):
     return findings
 
 
-def check_empty_large(tables):
+def check_empty_large(tables, empty_large_mb=EMPTY_LARGE_MB):
     """Flag tables with zero rows but size above the cap.
 
     A table with zero rows and exactly 1 MB passes;
@@ -812,7 +808,7 @@ def check_empty_large(tables):
         size = total_size(table)
         if size is None:
             continue
-        if size > EMPTY_LARGE_MB:
+        if size > empty_large_mb:
             findings.append(Finding(
                 table["name"], "empty-large", "error",
                 "table %s has 0 rows but totals %s MB, so "
@@ -932,7 +928,8 @@ def audit(tables, as_of,
           max_overhead_mb=DEFAULT_MAX_OVERHEAD_MB,
           stale_days=DEFAULT_STALE_DAYS,
           active_plugins=None,
-          site_collation=DEFAULT_SITE_COLLATION):
+          site_collation=DEFAULT_SITE_COLLATION,
+          empty_large_mb=EMPTY_LARGE_MB):
     """Audit parsed tables and return findings."""
     site_prefix = detect_site_prefix(tables)
     findings = []
@@ -941,7 +938,7 @@ def audit(tables, as_of,
     findings.extend(check_myisam(tables))
     findings.extend(check_orphaned(tables, active_plugins,
                                    site_prefix))
-    findings.extend(check_empty_large(tables))
+    findings.extend(check_empty_large(tables, empty_large_mb))
     findings.extend(check_stale(tables, as_of, stale_days))
     findings.extend(check_missing_core(tables, site_prefix))
     findings.extend(check_duplicate_prefix(tables, site_prefix))
@@ -1170,6 +1167,10 @@ def build_parser():
                         help="total size in MB above which a "
                         "table counts as oversized "
                         "(default: 100)")
+    parser.add_argument("--empty-large-mb", type=parse_nonneg_float_arg,
+                        default=EMPTY_LARGE_MB,
+                        help="size in MB above which a zero-row table "
+                        "is flagged (default: 1)")
     parser.add_argument("--max-overhead-mb",
                         type=parse_nonneg_float_arg,
                         default=DEFAULT_MAX_OVERHEAD_MB,
@@ -1251,6 +1252,7 @@ def main(argv=None):
         tables, as_of,
         max_table_mb=args.max_table_mb,
         max_overhead_mb=args.max_overhead_mb,
+        empty_large_mb=args.empty_large_mb,
         stale_days=args.stale_days,
         active_plugins=active_plugins,
         site_collation=args.site_collation)
