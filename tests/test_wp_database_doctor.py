@@ -518,6 +518,28 @@ class TestBadData(unittest.TestCase):
         flagged = findings_by_rule(findings, "invalid-overhead")
         self.assertEqual(len(flagged), 1)
 
+    def test_nonfinite_sizes_are_reported_and_json_stays_valid(self):
+        text = (core_csv() + table_row("wp_bad_data", data="NaN")
+                + table_row("wp_bad_index", index="inf")
+                + table_row("wp_bad_overhead", overhead="1e999"))
+        _, findings, _ = audit_text(text)
+        for rule in ("invalid-data-size", "invalid-index-size",
+                     "invalid-overhead"):
+            self.assertEqual(len(findings_by_rule(findings, rule)), 1)
+        code, out, _ = run_cli(["-", "--json"], stdin_text=text)
+        self.assertEqual(code, 0)
+        report = json.loads(out, parse_constant=self.fail)
+        self.assertEqual(report["total_size_mb"], 18.0)
+
+    def test_nonfinite_thresholds_are_argument_errors(self):
+        for option in ("--max-table-mb", "--max-overhead-mb"):
+            for value in ("NaN", "inf", "1e999"):
+                with self.subTest(option=option, value=value):
+                    code, out, err = run_sample_file(option, value)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(out, "")
+                    self.assertIn(option, err)
+
     def test_negative_size(self):
         tables, findings, summary = audit_text(
             HEADER + table_row("wp_big", data="-1.00"))

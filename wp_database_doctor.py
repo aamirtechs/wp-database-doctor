@@ -195,6 +195,7 @@ Usage:
 import argparse
 import csv
 import json
+import math
 import re
 import sys
 from datetime import datetime, timezone
@@ -306,6 +307,8 @@ def parse_positive_float_arg(text):
     except ValueError:
         raise argparse.ArgumentTypeError(
             "%r is not a valid number" % text)
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError("value must be finite")
     if value <= 0:
         raise argparse.ArgumentTypeError(
             "value must be greater than 0")
@@ -319,6 +322,8 @@ def parse_nonneg_float_arg(text):
     except ValueError:
         raise argparse.ArgumentTypeError(
             "%r is not a valid number" % text)
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError("value must be finite")
     if value < 0:
         raise argparse.ArgumentTypeError(
             "value must not be negative")
@@ -397,7 +402,7 @@ def parse_size(text):
         value = float(stripped)
     except ValueError:
         return None
-    if value < 0:
+    if not math.isfinite(value) or value < 0:
         return None
     return value
 
