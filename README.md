@@ -430,6 +430,7 @@ cat tables.csv | python3 wp_database_doctor.py
 | `--max-overhead-mb` | 10 | Overhead in MB above which a table counts as having too much overhead |
 | `--stale-days` | 180 | Days since the last optimization after which a table counts as stale |
 | `--active-plugins` | none | File listing the active plugins, one per line, used for the orphaned tables check |
+| `--prefix` | auto-detected | Site table prefix, for example `wp_` or `mysite_`, used as-is including its trailing underscore instead of auto-detection from the core tables |
 | `--site-collation` | utf8mb4_unicode_ci | Site collation every table is compared against |
 | `--as-of` | now | Audit reference time; a date-only value means midnight UTC at the start of that day |
 | `--json` | off | Emit JSON instead of text, with the same summary counts, a findings list, and the largest-tables table |
@@ -464,7 +465,10 @@ file could not be read.
   not failed, when no --active-plugins file is given.
   The site prefix is auto-detected as the most common
   prefix of the core tables in the export, default
-  wp_, and a table's plugin prefix is the first
+  wp_, unless `--prefix` is given, in which case that
+  value is used as-is (including its trailing
+  underscore) instead of auto-detection everywhere
+  the prefix is used, and a table's plugin prefix is the first
   segment after the site prefix, so
   wp_woocommerce_sessions has prefix woocommerce.
   Matching is normalized (lowercased, separators
@@ -550,7 +554,7 @@ file could not be read.
 
 ## Tests
 
-101 tests, covering every check, the boundary cases
+105 tests, covering every check, the boundary cases
 (a table totalling exactly 100 MB passes and 100.01
 fails, overhead of exactly 10 MB passes and 10.01
 warns, a table last optimized exactly 180 days before
@@ -563,7 +567,10 @@ passes the empty-but-large check, zero rows and
 exactly 1 MB passes and 1.01 fails, a duplicate
 prefix is flagged while a multisite wp_2_posts table
 is not, a custom prefix still satisfies the
-missing-core check, and wp_yoast_seo_links does not
+missing-core check, --prefix wp_ on the sample file
+gives identical counts to the default run, a mysite_
+CSV with --prefix wp_ reports 12 missing-core errors,
+and wp_yoast_seo_links does not
 count as wp_links), malformed rows, the sample files
 with their exact counts, the flag variations with
 their exact counts, the JSON output mirroring the
