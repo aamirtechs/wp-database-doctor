@@ -887,7 +887,7 @@ def check_missing_core(tables, site_prefix):
                 "database", "missing-core", "error",
                 "core table %s is missing from the export, "
                 "so check whether the export is complete "
-                "or the table was dropped" % canonical))
+                "or the table was dropped" % (site_prefix + suffix)))
     return findings
 
 

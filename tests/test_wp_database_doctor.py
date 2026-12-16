@@ -426,6 +426,16 @@ class TestPrefixFlag(unittest.TestCase):
         self.assertEqual(code_prefix, 0)
         self.assertEqual(out_prefix, out)
 
+    def test_missing_core_message_uses_effective_prefix(self):
+        text = HEADER + table_row("mysite_options")
+        for options, prefix in [({}, "mysite_"), ({"prefix": "other_"}, "other_")]:
+            with self.subTest(prefix=prefix):
+                _, findings, _ = audit_text(text, **options)
+                missing = findings_by_rule(findings, "missing-core")
+                self.assertTrue(any(
+                    "core table %sposts is missing" % prefix in item.message
+                    for item in missing))
+
     def test_mysite_core_with_prefix_wp_reports_12_missing_core(self):
         text = HEADER
         for name in CORE_NAMES:
