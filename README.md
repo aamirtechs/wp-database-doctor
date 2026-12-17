@@ -150,7 +150,7 @@ suffix does not count: `wp_yoast_seo_links` is not
 | overhead | warning | Table with overhead above `--max-overhead-mb` (default 10) MB |
 | myisam | error | Table using the MyISAM engine |
 | orphaned | error | Non-core table whose name prefix and plugin owner match no active plugin |
-| empty-large | error | Table with zero rows but a total size above 1 MB |
+| empty-large | error | Table with zero rows but a total size above --empty-large-mb (default 1 MB) |
 | stale | warning | Table not optimized in `--stale-days` (default 180) days |
 | missing-core | error | Core table missing from the export, one finding per missing table |
 | duplicate-prefix | error | Core table under a second prefix, one finding per extra table |
@@ -427,6 +427,7 @@ cat tables.csv | python3 wp_database_doctor.py
 | ---- | ------- | ------- |
 | `csv_file` | stdin | CSV file to audit, or `-` to read stdin |
 | `--max-table-mb` | 100 | Total size in MB above which a table counts as oversized |
+| --empty-large-mb | 1 | Size in MB above which a zero-row table is flagged |
 | `--max-overhead-mb` | 10 | Overhead in MB above which a table counts as having too much overhead |
 | `--stale-days` | 180 | Days since the last optimization after which a table counts as stale |
 | `--active-plugins` | none | File listing the active plugins, one per line, used for the orphaned tables check |
@@ -486,12 +487,9 @@ file could not be read.
   table whose plugin owner is WordPress core is never
   orphaned. A missing or unreadable --active-plugins
   file is an error, exit code 2.
-* An empty-but-large table is a table with zero rows
-  and a total size above a fixed 1 MB, so zero rows
-  and exactly 1 MB passes and 1.01 fails, and zero
-  rows with 0 MB passes. The threshold is fixed in
-  this version; a --empty-large-mb flag is a seeded
-  good first issue.
+* An empty-but-large table has zero rows and a total size
+  strictly above --empty-large-mb (default 1 MB). Set it to
+  0 to flag any nonzero size. A table at the limit passes.
 * A stale table is a table whose last optimized date
   is more than --stale-days (default 180) days before
   --as-of, so a table optimized exactly 180 days

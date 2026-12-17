@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Add `--empty-large-mb` to tune the size threshold for empty tables.
 * Add a `--prefix` flag taking the site table
   prefix explicitly, for example `wp_` or
   `mysite_`, used as-is including its trailing
