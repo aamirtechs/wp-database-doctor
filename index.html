@@ -47,6 +47,7 @@ footer a{color:var(--navy)}
 <div><label for="opt-max-table">Max table MB <span class="hint">(--max-table-mb)</span></label><input type="number" id="opt-max-table" step="any" value="100"></div>
 <div><label for="opt-max-overhead">Max overhead MB <span class="hint">(--max-overhead-mb)</span></label><input type="number" id="opt-max-overhead" step="any" value="10"></div>
 <div><label for="opt-stale">Stale days <span class="hint">(--stale-days)</span></label><input type="number" id="opt-stale" step="1" value="180"></div>
+<div><label for="opt-prefix">Site prefix <span class="hint">(--prefix, blank means auto-detect)</span></label><input type="text" id="opt-prefix" value="" placeholder="wp_"></div>
 <div><label for="opt-collation">Site collation <span class="hint">(--site-collation)</span></label><input type="text" id="opt-collation" value="utf8mb4_unicode_ci"></div>
 <div><label for="opt-asof">As of date <span class="hint">(--as-of, blank means now)</span></label><input type="text" id="opt-asof" value="2026-12-06" placeholder="2026-12-06"></div>
 <div><label for="opt-format">Output <span class="hint">(--json)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option></select></div>
@@ -536,6 +537,12 @@ function detectSitePrefix(tables) {
   });
   return best;
 }
+function resolveSitePrefix(tables, prefix) {
+  // An explicitly given prefix (the --prefix flag) is used as-is,
+  // including its trailing underscore, instead of auto-detection.
+  if (prefix !== null && prefix !== undefined) return prefix;
+  return detectSitePrefix(tables);
+}
 function isMultisitePrefix(prefix, sitePrefix) {
   if (!prefix.startsWith(sitePrefix)) return false;
   var rest = prefix.slice(sitePrefix.length);
@@ -838,8 +845,8 @@ function checkCollation(tables, siteCollation) {
   });
   return findings;
 }
-function audit(tables, asOf, maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation) {
-  var sitePrefix = detectSitePrefix(tables);
+function audit(tables, asOf, maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation, prefix) {
+  var sitePrefix = resolveSitePrefix(tables, prefix);
   var findings = [];
   findings = findings.concat(checkOversized(tables, maxTableMb));
   findings = findings.concat(checkOverhead(tables, maxOverheadMb));
@@ -897,13 +904,13 @@ function largestTables(tables, findings) {
 function countRule(findings, rule) {
   return findings.filter(function (f) { return f.rule === rule; }).length;
 }
-function summarize(tables, findings) {
+function summarize(tables, findings, prefix) {
   var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
   var warnings = findings.filter(function (f) { return f.severity === "warning"; }).length;
   var badDataRules = ["malformed-row", "missing-table", "invalid-rows",
     "invalid-data-size", "invalid-index-size", "invalid-overhead",
     "invalid-optimized-date"];
-  var sitePrefix = detectSitePrefix(tables);
+  var sitePrefix = resolveSitePrefix(tables, prefix);
   var corePresent = CORE_TABLES.filter(function (canonical) {
     return tables.some(function (table) {
       return isCoreTable(table.name, sitePrefix) &&
@@ -1095,10 +1102,13 @@ window.runTool = function (csvText, options) {
     }
     var activePlugins = (options.activePluginsText === undefined || options.activePluginsText === null)
       ? null : loadActivePluginsText(String(options.activePluginsText));
+    var prefixOption = options.prefix !== undefined ? options.prefix : options.sitePrefix;
+    var prefix = (prefixOption === undefined || prefixOption === null ||
+      String(prefixOption) === "") ? null : String(prefixOption);
     var parsed = parseTables(csvText === undefined || csvText === null ? "" : String(csvText));
     var findings = parsed.findings.concat(audit(parsed.tables, asOf,
-      maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation));
-    var summary = summarize(parsed.tables, findings);
+      maxTableMb, maxOverheadMb, staleDays, activePlugins, siteCollation, prefix));
+    var summary = summarize(parsed.tables, findings, prefix);
     if (options.json) return renderJson(parsed.tables, findings, summary);
     return renderText(parsed.tables, findings, summary);
   } catch (e) {
@@ -1158,6 +1168,7 @@ var maxTableEl = document.getElementById("opt-max-table");
 var maxOverheadEl = document.getElementById("opt-max-overhead");
 var staleEl = document.getElementById("opt-stale");
 var collationEl = document.getElementById("opt-collation");
+var prefixEl = document.getElementById("opt-prefix");
 var lastReport = "";
 function readFileInto(el, input) {
   input.addEventListener("change", function (ev) {
@@ -1175,6 +1186,7 @@ function runNow() {
     maxTableMb: maxTableEl.value,
     maxOverheadMb: maxOverheadEl.value,
     staleDays: staleEl.value,
+    prefix: prefixEl.value,
     siteCollation: collationEl.value,
     asOf: asOfEl.value,
     json: formatEl.value === "json",
@@ -1194,6 +1206,7 @@ function loadSample() {
   maxTableEl.value = "100";
   maxOverheadEl.value = "10";
   staleEl.value = "180";
+  prefixEl.value = "";
   collationEl.value = "utf8mb4_unicode_ci";
   asOfEl.value = "2026-12-06";
 }

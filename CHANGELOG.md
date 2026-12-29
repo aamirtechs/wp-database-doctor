@@ -9,6 +9,14 @@
   spot and check for redundant indexes. Equal
   data and index sizes pass, and a table with
   no index size recorded is skipped.
+* Add a `--prefix` flag taking the site table
+  prefix explicitly, for example `wp_` or
+  `mysite_`, used as-is including its trailing
+  underscore instead of auto-detection from the
+  core tables. When given it replaces
+  auto-detection everywhere the prefix is used:
+  the core table check, the orphan check, and
+  the duplicate prefix check.
 
 ## 1.0.0 - 2026-12-09
 
